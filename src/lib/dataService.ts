@@ -9,13 +9,24 @@ import {
   where,
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
+import { uploadImageToCloudinary } from './cloudinary';
+
+export interface MigrationResult {
+  ok: boolean;
+  quotaExceeded: boolean;
+  scanned: number;
+  migrated: number;
+  alreadyUrls: number;
+  failed: number;
+  message: string;
+}
 
 interface CacheEntry<T> {
   data: T;
   timestamp: number;
 }
 
-const CACHE_TTL = 2 * 60 * 1000; // 2 minutes
+const CACHE_TTL = 10 * 60 * 1000; // 10 minutes
 const memoryCache: Record<string, CacheEntry<any>> = {};
 
 // Tracks whether the Express /api backend is present (e.g., AI Studio / Node server)
@@ -45,9 +56,11 @@ function invalidateCacheStartsWith(prefix: string): void {
   }
 }
 
-async function tryApiFetch<T>(url: string, options?: RequestInit): Promise<T | null> {
+type ApiFetchResult<T> = { ok: true; data: T } | { ok: false };
+
+async function tryApiFetch<T>(url: string, options?: RequestInit): Promise<ApiFetchResult<T>> {
   if (apiBackendStatus === 'unavailable') {
-    return null;
+    return { ok: false };
   }
 
   try {
@@ -57,17 +70,17 @@ async function tryApiFetch<T>(url: string, options?: RequestInit): Promise<T | n
     if (!contentType.includes('application/json')) {
       // Static hosting (e.g., Vercel SPA fallback serving index.html or 404 HTML)
       apiBackendStatus = 'unavailable';
-      return null;
+      return { ok: false };
     }
 
     if (!response.ok) {
-      return null;
+      return { ok: false };
     }
 
     apiBackendStatus = 'available';
-    return (await response.json()) as T;
+    return { ok: true, data: (await response.json()) as T };
   } catch {
-    return null;
+    return { ok: false };
   }
 }
 
@@ -111,10 +124,10 @@ export const dataService = {
     const cached = getCached<GlobalSettings>(cacheKey);
     if (cached !== null) return cached;
 
-    const apiData = await tryApiFetch<GlobalSettings>('/api/settings');
-    if (apiData) {
-      setCached(cacheKey, apiData);
-      return apiData;
+    const apiRes = await tryApiFetch<GlobalSettings>('/api/settings');
+    if (apiRes.ok) {
+      setCached(cacheKey, apiRes.data);
+      return apiRes.data;
     }
 
     try {
@@ -132,12 +145,12 @@ export const dataService = {
     const cacheKey = 'settings_global';
     setCached(cacheKey, data);
 
-    const apiData = await tryApiFetch<GlobalSettings>('/api/settings', {
+    const apiRes = await tryApiFetch<GlobalSettings>('/api/settings', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(data),
     });
-    if (apiData) return apiData;
+    if (apiRes.ok) return apiRes.data;
 
     try {
       await setDoc(doc(db, 'settings', 'global'), data);
@@ -157,10 +170,10 @@ export const dataService = {
     const cached = getCached<ClassGroup[]>(cacheKey);
     if (cached !== null) return cached;
 
-    const apiData = await tryApiFetch<ClassGroup[]>('/api/classes');
-    if (Array.isArray(apiData) && apiData.length > 0) {
-      setCached(cacheKey, apiData);
-      return apiData;
+    const apiRes = await tryApiFetch<ClassGroup[]>('/api/classes');
+    if (apiRes.ok && Array.isArray(apiRes.data) && apiRes.data.length > 0) {
+      setCached(cacheKey, apiRes.data);
+      return apiRes.data;
     }
 
     try {
@@ -191,10 +204,10 @@ export const dataService = {
     const cached = getCached<ClassGroup>(cacheKey);
     if (cached !== null) return cached;
 
-    const apiData = await tryApiFetch<ClassGroup>(`/api/classes/${yearStr}`);
-    if (apiData) {
-      setCached(cacheKey, apiData);
-      return apiData;
+    const apiRes = await tryApiFetch<ClassGroup>(`/api/classes/${yearStr}`);
+    if (apiRes.ok && apiRes.data) {
+      setCached(cacheKey, apiRes.data);
+      return apiRes.data;
     }
 
     try {
@@ -213,12 +226,12 @@ export const dataService = {
     setCached(`class_${yearStr}`, payload);
     invalidateCacheStartsWith('classes_list');
 
-    const apiData = await tryApiFetch<ClassGroup>('/api/classes', {
+    const apiRes = await tryApiFetch<ClassGroup>('/api/classes', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     });
-    if (apiData) return apiData;
+    if (apiRes.ok) return apiRes.data;
 
     try {
       await setDoc(doc(db, 'classes', yearStr), payload);
@@ -233,14 +246,14 @@ export const dataService = {
     const cacheKey = `class_${yearStr}`;
     invalidateCacheStartsWith('classes_list');
 
-    const apiData = await tryApiFetch<ClassGroup>(`/api/classes/${yearStr}`, {
+    const apiRes = await tryApiFetch<ClassGroup>(`/api/classes/${yearStr}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     });
-    if (apiData) {
-      setCached(cacheKey, apiData);
-      return apiData;
+    if (apiRes.ok) {
+      setCached(cacheKey, apiRes.data);
+      return apiRes.data;
     }
 
     try {
@@ -271,10 +284,10 @@ export const dataService = {
       graduationYear !== undefined
         ? `/api/profiles?graduationYear=${graduationYear}`
         : '/api/profiles';
-    const apiData = await tryApiFetch<StudentProfile[]>(url);
-    if (Array.isArray(apiData)) {
-      setCached(cacheKey, apiData);
-      return apiData;
+    const apiRes = await tryApiFetch<StudentProfile[]>(url);
+    if (apiRes.ok && Array.isArray(apiRes.data)) {
+      setCached(cacheKey, apiRes.data);
+      return apiRes.data;
     }
 
     try {
@@ -299,10 +312,12 @@ export const dataService = {
     const cached = getCached<StudentProfile | null>(cacheKey);
     if (cached !== null) return cached;
 
-    const apiData = await tryApiFetch<StudentProfile | null>(`/api/profiles/${idStr}`);
-    if (apiData !== null) {
-      setCached(cacheKey, apiData);
-      return apiData;
+    const apiRes = await tryApiFetch<StudentProfile | null>(`/api/profiles/${idStr}`);
+    if (apiRes.ok) {
+      if (apiRes.data !== null) {
+        setCached(cacheKey, apiRes.data);
+      }
+      return apiRes.data;
     }
 
     try {
@@ -323,12 +338,12 @@ export const dataService = {
     setCached(`profile_${idStr}`, data);
     invalidateCacheStartsWith('profiles_list_');
 
-    const apiData = await tryApiFetch<StudentProfile>('/api/profiles', {
+    const apiRes = await tryApiFetch<StudentProfile>('/api/profiles', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(data),
     });
-    if (apiData) return apiData;
+    if (apiRes.ok) return apiRes.data;
 
     try {
       await setDoc(doc(db, 'profiles', idStr), data, { merge: true });
@@ -344,10 +359,10 @@ export const dataService = {
     if (cached !== null) return cached;
 
     const url = studentId !== undefined ? `/api/photos?studentId=${studentId}` : '/api/photos';
-    const apiData = await tryApiFetch<Photo[]>(url);
-    if (Array.isArray(apiData)) {
-      setCached(cacheKey, apiData);
-      return apiData;
+    const apiRes = await tryApiFetch<Photo[]>(url);
+    if (apiRes.ok && Array.isArray(apiRes.data)) {
+      setCached(cacheKey, apiRes.data);
+      return apiRes.data;
     }
 
     try {
@@ -370,12 +385,12 @@ export const dataService = {
   async uploadPhoto(photo: Photo): Promise<Photo> {
     invalidateCacheStartsWith('photos_list_');
 
-    const apiData = await tryApiFetch<Photo>('/api/photos', {
+    const apiRes = await tryApiFetch<Photo>('/api/photos', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(photo),
     });
-    if (apiData) return apiData;
+    if (apiRes.ok) return apiRes.data;
 
     try {
       await setDoc(doc(db, 'photos', photo.id), photo);
@@ -388,15 +403,111 @@ export const dataService = {
   async deletePhoto(photoId: string): Promise<void> {
     invalidateCacheStartsWith('photos_list_');
 
-    const apiData = await tryApiFetch<{ success: boolean }>(`/api/photos/${photoId}`, {
+    const apiRes = await tryApiFetch<{ success: boolean }>(`/api/photos/${photoId}`, {
       method: 'DELETE',
     });
-    if (apiData?.success) return;
+    if (apiRes.ok && apiRes.data?.success) return;
 
     try {
       await deleteDoc(doc(db, 'photos', photoId));
     } catch (error) {
       handleFirestoreError(error, OperationType.DELETE, `photos/${photoId}`);
+    }
+  },
+
+  async migrateAllBase64ToCloudinary(): Promise<MigrationResult> {
+    if (apiBackendStatus !== 'unavailable') {
+      try {
+        const response = await fetch('/api/migrate-to-cloudinary', { method: 'POST' });
+        const contentType = response.headers.get('content-type') || '';
+        if (contentType.includes('application/json')) {
+          apiBackendStatus = 'available';
+          const result = (await response.json()) as MigrationResult;
+          if (result.ok) {
+            for (const key of Object.keys(memoryCache)) {
+              delete memoryCache[key];
+            }
+          }
+          return result;
+        }
+        apiBackendStatus = 'unavailable';
+      } catch {
+        // Fallback to direct Firestore client migration
+      }
+    }
+
+    let scanned = 0;
+    let migrated = 0;
+    let alreadyUrls = 0;
+    let failed = 0;
+
+    const collectionsToMigrate: Array<{
+      name: 'classes' | 'profiles' | 'photos';
+      folderFor: (docId: string, data: any) => string;
+    }> = [
+      { name: 'classes', folderFor: (docId) => `dd_university_chemistry/covers/${docId}` },
+      { name: 'profiles', folderFor: () => 'dd_university_chemistry/avatars' },
+      { name: 'photos', folderFor: (_docId, data) => `dd_university_chemistry/students/${data.studentId || 'gallery'}` },
+    ];
+
+    try {
+      for (const col of collectionsToMigrate) {
+        const snapshot = await getDocs(collection(db, col.name));
+        for (const docSnap of snapshot.docs) {
+          const data = docSnap.data();
+          const imageUrl = data?.imageUrl;
+          if (!imageUrl || typeof imageUrl !== 'string') continue;
+
+          scanned++;
+          if (!imageUrl.startsWith('data:image/')) {
+            alreadyUrls++;
+            continue;
+          }
+
+          try {
+            const url = await uploadImageToCloudinary(imageUrl, col.folderFor(docSnap.id, data));
+            await setDoc(doc(db, col.name, docSnap.id), { imageUrl: url }, { merge: true });
+            migrated++;
+          } catch (itemErr: any) {
+            const msg = String(itemErr?.message || itemErr || '');
+            if (msg.includes('Quota limit exceeded') || msg.includes('Quota exceeded')) {
+              throw itemErr;
+            }
+            failed++;
+          }
+        }
+      }
+
+      for (const key of Object.keys(memoryCache)) {
+        delete memoryCache[key];
+      }
+
+      return {
+        ok: true,
+        quotaExceeded: false,
+        scanned,
+        migrated,
+        alreadyUrls,
+        failed,
+        message:
+          migrated > 0
+            ? `Successfully migrated ${migrated} photo(s) from Firestore to Cloudinary.`
+            : `All ${alreadyUrls} photo(s) in Firestore are already using URLs (0 base64 images remaining).`,
+      };
+    } catch (error: any) {
+      const msg = String(error?.message || error || '');
+      const quotaExceeded = msg.includes('Quota limit exceeded') || msg.includes('Quota exceeded');
+      return {
+        ok: false,
+        quotaExceeded,
+        scanned,
+        migrated,
+        alreadyUrls,
+        failed,
+        message: quotaExceeded
+          ? 'Firestore daily read quota is currently exceeded. Please try migrating again after the daily quota resets tomorrow.'
+          : msg || 'Migration failed.',
+      };
     }
   },
 };

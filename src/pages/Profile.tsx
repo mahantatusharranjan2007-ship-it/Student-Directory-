@@ -1,12 +1,13 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { students } from '../data';
-import { ArrowLeft, Edit2, X, Trash2, Mail, BookOpen, GraduationCap, Image as ImageIcon, Plus, Instagram, Ghost } from 'lucide-react';
+import { ArrowLeft, Edit2, X, Trash2, Mail, BookOpen, GraduationCap, Image as ImageIcon, Plus, Instagram, Ghost, Link2 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useSettings } from '../contexts/SettingsContext';
 import Cropper from 'react-easy-crop';
 import { DEVELOPER_EMAILS } from '../constants';
 import { dataService, Photo } from '../lib/dataService';
+import { uploadImageToCloudinary, isValidImageUrl } from '../lib/cloudinary';
 
 const compressImage = (file: File, maxWidth: number = 800, quality: number = 0.7): Promise<string> => {
   return new Promise((resolve, reject) => {
@@ -102,6 +103,10 @@ export default function Profile() {
 
   const [isEditing, setIsEditing] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
+  const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
+  const [showPhotoUrlInput, setShowPhotoUrlInput] = useState(false);
+  const [photoUrlsInput, setPhotoUrlsInput] = useState('');
   const [selectedImage, setSelectedImage] = useState<string | null>(null);
   
   const [cropModalOpen, setCropModalOpen] = useState(false);
@@ -224,24 +229,81 @@ export default function Profile() {
     }
     const file = e.target.files?.[0];
     if (file && user && id) {
+      setIsUploadingPhoto(true);
       try {
-        const base64String = await compressImage(file, 1000, 0.8);
+        const base64String = await compressImage(file, 1400, 0.85);
+        const cloudinaryUrl = await uploadImageToCloudinary(
+          base64String,
+          `dd_university_chemistry/students/${id}`
+        );
         const photoId = Date.now().toString();
         const newPhoto: Photo = {
           id: photoId,
           studentId: Number(id),
-          imageUrl: base64String,
+          imageUrl: cloudinaryUrl,
           createdAt: Date.now(),
           ownerUid: user.uid
         };
         await dataService.uploadPhoto(newPhoto);
         setImages(prev => [newPhoto, ...prev.filter(img => !img.id.startsWith('dummy'))]);
-      } catch (error) {
+      } catch (error: any) {
         console.error("Image upload error:", error);
-        alert("Failed to upload image. Please try a different image.");
+        alert(error?.message || "Failed to upload image to Cloudinary.");
+      } finally {
+        setIsUploadingPhoto(false);
+        if (fileInputRef.current) {
+          fileInputRef.current.value = '';
+        }
       }
     } else if (!user) {
       alert("Please sign in to upload photos.");
+    }
+  };
+
+  const handleAddPhotoUrls = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (isEditingDisabled && !isDeveloper) {
+      alert("Editing is currently disabled.");
+      return;
+    }
+    if (!user || !id) {
+      alert("Please sign in to add photos.");
+      return;
+    }
+
+    const rawUrls = photoUrlsInput
+      .split(/[\n,]+/)
+      .map(u => u.trim())
+      .filter(Boolean);
+
+    if (rawUrls.length === 0 || !rawUrls.every(isValidImageUrl)) {
+      alert("Please enter valid Cloudinary image URLs (starting with https://...).");
+      return;
+    }
+
+    setIsUploadingPhoto(true);
+    try {
+      const addedPhotos: Photo[] = [];
+      const baseTime = Date.now();
+      for (let i = 0; i < rawUrls.length; i++) {
+        const newPhoto: Photo = {
+          id: `${baseTime}_${i}`,
+          studentId: Number(id),
+          imageUrl: rawUrls[i],
+          createdAt: baseTime + i,
+          ownerUid: user.uid
+        };
+        await dataService.uploadPhoto(newPhoto);
+        addedPhotos.push(newPhoto);
+      }
+      setImages(prev => [...addedPhotos.reverse(), ...prev.filter(img => !img.id.startsWith('dummy'))]);
+      setPhotoUrlsInput('');
+      setShowPhotoUrlInput(false);
+    } catch (error: any) {
+      console.error("Add photo URL error:", error);
+      alert("Failed to save photo URLs.");
+    } finally {
+      setIsUploadingPhoto(false);
     }
   };
 
@@ -276,14 +338,21 @@ export default function Profile() {
       return;
     }
     if (!cropImageSrc || !croppedAreaPixels) return;
+    setIsUploadingAvatar(true);
     try {
-      const croppedImageBase64 = await getCroppedImg(cropImageSrc, croppedAreaPixels, 400, 0.8);
-      setProfileData(prev => ({ ...prev, imageUrl: croppedImageBase64 }));
+      const croppedImageBase64 = await getCroppedImg(cropImageSrc, croppedAreaPixels, 600, 0.85);
+      const cloudinaryUrl = await uploadImageToCloudinary(
+        croppedImageBase64,
+        `dd_university_chemistry/avatars`
+      );
+      setProfileData(prev => ({ ...prev, imageUrl: cloudinaryUrl }));
       setCropModalOpen(false);
       setCropImageSrc(null);
-    } catch (error) {
-      console.error("Profile pic crop error:", error);
-      alert("Failed to process profile picture. Please try a different image.");
+    } catch (error: any) {
+      console.error("Profile pic crop/upload error:", error);
+      alert(error?.message || "Failed to upload profile picture to Cloudinary.");
+    } finally {
+      setIsUploadingAvatar(false);
     }
   };
 
@@ -467,6 +536,17 @@ export default function Profile() {
                     className="border border-slate-300 rounded-lg p-2.5 text-sm w-full focus:ring-2 focus:ring-indigo-500 outline-none" 
                   />
                 </div>
+                <div className="sm:col-span-2">
+                  <label className="block text-sm font-medium text-slate-700 mb-1">Profile Photo URL (Cloudinary)</label>
+                  <input 
+                    type="url" 
+                    name="imageUrl" 
+                    value={profileData.imageUrl} 
+                    onChange={handleProfileChange} 
+                    placeholder="https://res.cloudinary.com/..."
+                    className="border border-slate-300 rounded-lg p-2.5 text-sm w-full focus:ring-2 focus:ring-indigo-500 outline-none" 
+                  />
+                </div>
                 {isDeveloper && (
                   <div className="flex items-center space-x-2">
                     <input
@@ -495,14 +575,15 @@ export default function Profile() {
                   Save Changes
                 </button>
                 <button onClick={() => {
-                  setProfileData({
+                  setProfileData(prev => ({
+                    ...prev,
                     name: student.name,
                     username: student.username,
                     rollNumber: student.rollNumber,
                     bio: student.bio,
                     imageUrl: student.imageUrl,
                     graduationYear: student.graduationYear,
-                  });
+                  }));
                   setIsEditing(false);
                 }} className="bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 font-semibold py-2 px-6 rounded-lg text-sm transition-colors">
                   Cancel
@@ -528,7 +609,7 @@ export default function Profile() {
                       <ImageIcon className="w-5 h-5 mr-2 text-indigo-500" />
                       Gallery
                     </h3>
-                    <div className="flex space-x-3">
+                    <div className="flex items-center space-x-3">
                       <input 
                         type="file" 
                         accept="image/*" 
@@ -537,12 +618,22 @@ export default function Profile() {
                         onChange={handleImageUpload}
                       />
                       {!isEditingDisabled && (user?.uid === profileData.ownerUid || isDeveloper) && (
-                        <button 
-                          onClick={() => fileInputRef.current?.click()}
-                          className="text-sm font-medium text-indigo-600 hover:text-indigo-800 transition-colors flex items-center"
-                        >
-                          <Plus className="w-4 h-4 mr-1" /> Add Photo
-                        </button>
+                        <>
+                          <button 
+                            onClick={() => setShowPhotoUrlInput(!showPhotoUrlInput)}
+                            disabled={isUploadingPhoto}
+                            className="text-sm font-medium text-slate-600 hover:text-indigo-600 transition-colors flex items-center"
+                          >
+                            <Link2 className="w-4 h-4 mr-1" /> Add URL
+                          </button>
+                          <button 
+                            onClick={() => fileInputRef.current?.click()}
+                            disabled={isUploadingPhoto}
+                            className="text-sm font-medium text-indigo-600 hover:text-indigo-800 transition-colors flex items-center"
+                          >
+                            <Plus className="w-4 h-4 mr-1" /> {isUploadingPhoto ? 'Uploading...' : 'Add Photo'}
+                          </button>
+                        </>
                       )}
                       {images.length > 0 && !isEditingDisabled && (user?.uid === profileData.ownerUid || isDeveloper) && (
                         <button 
@@ -554,6 +645,38 @@ export default function Profile() {
                       )}
                     </div>
                   </div>
+
+                  {showPhotoUrlInput && !isEditingDisabled && (user?.uid === profileData.ownerUid || isDeveloper) && (
+                    <form onSubmit={handleAddPhotoUrls} className="mb-4 bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-3">
+                      <label className="block text-xs font-semibold text-slate-600 uppercase tracking-wider">
+                        Paste Cloudinary Photo URL(s)
+                      </label>
+                      <textarea
+                        value={photoUrlsInput}
+                        onChange={(e) => setPhotoUrlsInput(e.target.value)}
+                        placeholder={"https://res.cloudinary.com/your-cloud/image/upload/...\n(One URL per line to add multiple photos)"}
+                        rows={2}
+                        className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-500 outline-none bg-white"
+                        required
+                      />
+                      <div className="flex justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setShowPhotoUrlInput(false)}
+                          className="px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-200 rounded-lg transition-colors"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="submit"
+                          disabled={isUploadingPhoto}
+                          className="px-4 py-1.5 text-sm font-semibold bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg transition-colors"
+                        >
+                          {isUploadingPhoto ? 'Saving...' : 'Save URL(s)'}
+                        </button>
+                      </div>
+                    </form>
+                  )}
                   
                   {images.length === 0 ? (
                     <div className="bg-slate-50 border border-slate-200 rounded-xl p-8 text-center">
@@ -696,11 +819,11 @@ export default function Profile() {
                 />
               </div>
               <div className="flex justify-end space-x-3">
-                <button onClick={() => setCropModalOpen(false)} className="px-4 py-2 text-slate-600 font-medium hover:bg-slate-100 rounded-lg transition-colors">
+                <button onClick={() => setCropModalOpen(false)} disabled={isUploadingAvatar} className="px-4 py-2 text-slate-600 font-medium hover:bg-slate-100 rounded-lg transition-colors">
                   Cancel
                 </button>
-                <button onClick={handleCropSave} className="px-4 py-2 bg-indigo-600 text-white font-medium hover:bg-indigo-700 rounded-lg transition-colors">
-                  Apply
+                <button onClick={handleCropSave} disabled={isUploadingAvatar} className="px-4 py-2 bg-indigo-600 text-white font-medium hover:bg-indigo-700 rounded-lg transition-colors disabled:opacity-60">
+                  {isUploadingAvatar ? 'Uploading...' : 'Apply'}
                 </button>
               </div>
             </div>

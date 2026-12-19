@@ -7,6 +7,7 @@
       "properties": {
         "year": { "type": "number", "description": "The graduation year (e.g., 2024)." },
         "title": { "type": "string", "description": "The title of the class (e.g., 'Class of 2024')." },
+        "imageUrl": { "type": "string", "description": "Cloudinary or external cover image URL." },
         "createdAt": { "type": "number", "description": "Timestamp when the class was created." }
       },
       "required": ["year", "title", "createdAt"]
@@ -21,8 +22,11 @@
         "username": { "type": "string", "description": "The student's username." },
         "rollNumber": { "type": "string", "description": "The student's roll number." },
         "bio": { "type": "string", "description": "The student's bio." },
-        "imageUrl": { "type": "string", "description": "The student's profile picture URL." },
+        "imageUrl": { "type": "string", "description": "The student's profile picture Cloudinary URL." },
         "graduationYear": { "type": "number", "description": "The year the student graduates." },
+        "instagram": { "type": "string", "description": "Instagram profile URL." },
+        "snapchat": { "type": "string", "description": "Snapchat profile URL." },
+        "tc": { "type": "boolean", "description": "Transfer Certificate status flag." },
         "ownerUid": { "type": "string", "description": "The UID of the user who claimed this profile." }
       },
       "required": ["id", "name", "username", "rollNumber", "graduationYear", "ownerUid"]
@@ -34,7 +38,7 @@
       "properties": {
         "id": { "type": "string", "description": "The photo's unique ID." },
         "studentId": { "type": "number", "description": "The ID of the student who uploaded the photo." },
-        "imageUrl": { "type": "string", "description": "The URL of the photo (base64 or storage URL)." },
+        "imageUrl": { "type": "string", "description": "The Cloudinary URL of the photo." },
         "createdAt": { "type": "number", "description": "The timestamp when the photo was uploaded." },
         "ownerUid": { "type": "string", "description": "The UID of the user who uploaded this photo." }
       },
