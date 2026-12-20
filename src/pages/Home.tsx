@@ -3,7 +3,8 @@ import { Link } from 'react-router-dom';
 import { motion } from 'motion/react';
 import { useAuth } from '../contexts/AuthContext';
 import { Plus, GraduationCap } from 'lucide-react';
-import { ClassGroup, dataService } from '../lib/dataService';
+import { ClassGroup, dataService, getClassCoverUrls } from '../lib/dataService';
+import ClassCoverSlideshow from '../components/ClassCoverSlideshow';
 
 export default function Home() {
   const { user } = useAuth();
@@ -115,38 +116,50 @@ export default function Home() {
       )}
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-        {classes.map((cls, index) => (
-          <motion.div
-            key={cls.year}
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.3, delay: index * 0.1 }}
-          >
-            <Link 
-              to={`/class/${cls.year}`} 
-              className="group block bg-white rounded-2xl shadow-sm hover:shadow-md transition-all duration-300 border border-slate-200 hover:border-indigo-300 relative overflow-hidden h-48"
+        {classes.map((cls, index) => {
+          const coverUrls = getClassCoverUrls(cls);
+          const hasCovers = coverUrls.length > 0;
+
+          return (
+            <motion.div
+              key={cls.year}
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.3, delay: index * 0.1 }}
             >
-              {cls.imageUrl ? (
-                <div className="absolute inset-0 z-0">
-                  <img src={cls.imageUrl} alt={cls.title} className="w-full h-full object-cover opacity-40 group-hover:opacity-50 transition-opacity" />
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/60 to-transparent"></div>
+              <Link 
+                to={`/class/${cls.year}`} 
+                className="group block bg-white rounded-2xl shadow-sm hover:shadow-md transition-all duration-300 border border-slate-200 hover:border-indigo-300 relative overflow-hidden h-48"
+              >
+                {hasCovers ? (
+                  <div className="absolute inset-0 z-0">
+                    <ClassCoverSlideshow
+                      images={coverUrls}
+                      alt={cls.title}
+                      intervalMs={15000}
+                      showDots
+                      className="w-full h-full"
+                      imgClassName="object-cover opacity-80 group-hover:opacity-90 transition-all"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/25 to-transparent pointer-events-none"></div>
+                  </div>
+                ) : (
+                  <div className="absolute top-0 right-0 p-4 opacity-10 group-hover:opacity-20 transition-opacity z-0">
+                    <GraduationCap className="w-24 h-24 text-indigo-600" />
+                  </div>
+                )}
+                <div className="relative z-10 h-full flex flex-col justify-end p-8">
+                  <h3 className={`text-3xl font-bold transition-colors mb-2 ${hasCovers ? 'text-white drop-shadow-sm' : 'text-slate-900 group-hover:text-indigo-600'}`}>
+                    {cls.title === 'Class of 2024' ? 'Class of 2024-27' : cls.title === 'Class of 2024-27' ? 'Class of 2024-27' : cls.title}
+                  </h3>
+                  <p className={`font-medium ${hasCovers ? 'text-slate-200' : 'text-slate-500'}`}>
+                    View Students &rarr;
+                  </p>
                 </div>
-              ) : (
-                <div className="absolute top-0 right-0 p-4 opacity-10 group-hover:opacity-20 transition-opacity z-0">
-                  <GraduationCap className="w-24 h-24 text-indigo-600" />
-                </div>
-              )}
-              <div className="relative z-10 h-full flex flex-col justify-end p-8">
-                <h3 className={`text-3xl font-bold transition-colors mb-2 ${cls.imageUrl ? 'text-white' : 'text-slate-900 group-hover:text-indigo-600'}`}>
-                  {cls.title === 'Class of 2024' ? 'Class of 2024-27' : cls.title === 'Class of 2024-27' ? 'Class of 2024-27' : cls.title}
-                </h3>
-                <p className={`font-medium ${cls.imageUrl ? 'text-slate-200' : 'text-slate-500'}`}>
-                  View Students &rarr;
-                </p>
-              </div>
-            </Link>
-          </motion.div>
-        ))}
+              </Link>
+            </motion.div>
+          );
+        })}
       </div>
     </div>
   );

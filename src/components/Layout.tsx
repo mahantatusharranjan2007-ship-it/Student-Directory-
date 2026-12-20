@@ -7,7 +7,7 @@ import { DEVELOPER_EMAILS } from '../constants';
 import { dataService, MigrationResult } from '../lib/dataService';
 
 export default function Layout() {
-  const { user, login, logout } = useAuth();
+  const { user, authError, clearAuthError, login, logout } = useAuth();
   const { isEditingDisabled, toggleEditProfile } = useSettings();
   const [isMigrating, setIsMigrating] = useState(false);
   const [migrationResult, setMigrationResult] = useState<MigrationResult | null>(null);
@@ -85,6 +85,21 @@ export default function Layout() {
           </div>
         </div>
       </header>
+
+      {authError && (
+        <div className="bg-red-50 border-b border-red-200 px-4 py-3 text-sm text-red-900">
+          <div className="max-w-7xl mx-auto flex items-center justify-between gap-4">
+            <span className="font-medium">{authError}</span>
+            <button
+              onClick={clearAuthError}
+              className="p-1 rounded hover:bg-black/5"
+              aria-label="Dismiss sign-in error"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
 
       {migrationResult && (
         <div className={`border-b px-4 py-3 text-sm ${migrationResult.ok ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : 'bg-amber-50 border-amber-200 text-amber-900'}`}>

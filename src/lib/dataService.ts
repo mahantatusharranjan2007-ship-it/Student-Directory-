@@ -90,6 +90,35 @@ export interface ClassGroup {
   title: string;
   createdAt: number;
   imageUrl?: string;
+  imageUrls?: string[];
+}
+
+export function getClassCoverUrls(cls?: Partial<ClassGroup> | null): string[] {
+  if (!cls) return [];
+  const seen = new Set<string>();
+  const urls: string[] = [];
+
+  if (Array.isArray(cls.imageUrls)) {
+    for (const raw of cls.imageUrls) {
+      if (typeof raw === 'string') {
+        const trimmed = raw.trim();
+        if (trimmed && !seen.has(trimmed)) {
+          seen.add(trimmed);
+          urls.push(trimmed);
+        }
+      }
+    }
+    return urls;
+  }
+
+  if (typeof cls.imageUrl === 'string') {
+    const trimmed = cls.imageUrl.trim();
+    if (trimmed) {
+      urls.push(trimmed);
+    }
+  }
+
+  return urls;
 }
 
 export interface StudentProfile {

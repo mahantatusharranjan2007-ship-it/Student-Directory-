@@ -7,7 +7,8 @@
       "properties": {
         "year": { "type": "number", "description": "The graduation year (e.g., 2024)." },
         "title": { "type": "string", "description": "The title of the class (e.g., 'Class of 2024')." },
-        "imageUrl": { "type": "string", "description": "Cloudinary or external cover image URL." },
+        "imageUrl": { "type": "string", "description": "Primary Cloudinary or external cover image URL (kept in sync with imageUrls[0])." },
+        "imageUrls": { "type": "array", "description": "Ordered list of Cloudinary or external cover image URLs that rotate every 15 seconds." },
         "createdAt": { "type": "number", "description": "Timestamp when the class was created." }
       },
       "required": ["year", "title", "createdAt"]
