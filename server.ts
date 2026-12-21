@@ -85,40 +85,43 @@ function invalidateCacheStartsWith(prefix: string): void {
 
 // Global settings
 app.get('/api/settings', async (req, res) => {
+  const defaultSettings = { isEditingDisabled: false, introVideoUrl: '' };
   const cacheKey = 'settings_global';
   const cached = getCached<any>(cacheKey);
   if (cached !== null) {
     return res.json(cached);
   }
   if (isFirestoreReadPaused()) {
-    return res.json(getStaleCached<any>(cacheKey) || { isEditingDisabled: false });
+    return res.json(getStaleCached<any>(cacheKey) || defaultSettings);
   }
   try {
     const docSnap = await getDoc(doc(db, 'settings', 'global'));
-    const data = docSnap.exists() ? docSnap.data() : { isEditingDisabled: false };
+    const data = docSnap.exists() ? { ...defaultSettings, ...docSnap.data() } : defaultSettings;
     setCached(cacheKey, data);
     res.json(data);
   } catch (error) {
     handleFirestoreReadError('GET /api/settings', error);
-    res.json(getStaleCached<any>(cacheKey) || { isEditingDisabled: false });
+    res.json(getStaleCached<any>(cacheKey) || defaultSettings);
   }
 });
 
 app.post('/api/settings', async (req, res) => {
   try {
-    const data = req.body;
     const cacheKey = 'settings_global';
-    setCached(cacheKey, data);
-
-    try {
-      await setDoc(doc(db, 'settings', 'global'), data);
-    } catch (dbErr) {
-      console.warn("Firestore write skipped/failed for settings:", dbErr);
+    const existing = getStaleCached<any>(cacheKey) || { isEditingDisabled: false, introVideoUrl: '' };
+    const patch: Record<string, any> = {};
+    if (typeof req.body?.isEditingDisabled === 'boolean') {
+      patch.isEditingDisabled = req.body.isEditingDisabled;
     }
+    if (typeof req.body?.introVideoUrl === 'string') {
+      patch.introVideoUrl = req.body.introVideoUrl.trim();
+    }
+    const data = { ...existing, ...patch };
+    setCached(cacheKey, data);
     res.json(data);
   } catch (error) {
     console.error("Error in POST /api/settings:", error);
-    res.status(500).json({ error: "Failed to update settings" });
+    res.status(500).json({ error: "Failed to update settings cache" });
   }
 });
 
@@ -351,10 +354,7 @@ app.delete('/api/photos/:id', async (req, res) => {
   }
 });
 
-async function uploadToCloudinaryServer(
-  file: string,
-  folder: string = 'dd_university_chemistry'
-): Promise<{ url: string; publicId: string }> {
+function getCloudinaryConfig() {
   let cloudName = (process.env.CLOUDINARY_CLOUD_NAME || process.env.VITE_CLOUDINARY_CLOUD_NAME || '').trim();
   let apiKey = (process.env.CLOUDINARY_API_KEY || '').trim();
   let apiSecret = (process.env.CLOUDINARY_API_SECRET || '').trim();
@@ -372,6 +372,15 @@ async function uploadToCloudinaryServer(
       console.warn('Invalid CLOUDINARY_URL format.');
     }
   }
+
+  return { cloudName, apiKey, apiSecret, uploadPreset };
+}
+
+async function uploadToCloudinaryServer(
+  file: string,
+  folder: string = 'dd_university_chemistry'
+): Promise<{ url: string; publicId: string }> {
+  const { cloudName, apiKey, apiSecret, uploadPreset } = getCloudinaryConfig();
 
   if (!cloudName) {
     throw Object.assign(
@@ -418,6 +427,35 @@ async function uploadToCloudinaryServer(
 
   return { url: result.secure_url, publicId: result.public_id };
 }
+
+// Generate short-lived signature for direct browser uploads to Cloudinary (used for large videos)
+app.post('/api/cloudinary/sign', (req, res) => {
+  const { cloudName, apiKey, apiSecret, uploadPreset } = getCloudinaryConfig();
+  const folder = typeof req.body?.folder === 'string' && req.body.folder.trim()
+    ? req.body.folder.trim()
+    : 'dd_university_chemistry/intro';
+
+  if (!cloudName) {
+    return res.status(503).json({
+      error: 'Cloudinary is not configured. Set CLOUDINARY_CLOUD_NAME (and API key/secret or upload preset).',
+    });
+  }
+
+  if (apiKey && apiSecret) {
+    const timestamp = Math.floor(Date.now() / 1000);
+    const signatureBase = `folder=${folder}&timestamp=${timestamp}${apiSecret}`;
+    const signature = crypto.createHash('sha1').update(signatureBase).digest('hex');
+    return res.json({ mode: 'signed', cloudName, apiKey, timestamp, folder, signature });
+  }
+
+  if (uploadPreset) {
+    return res.json({ mode: 'unsigned', cloudName, uploadPreset, folder });
+  }
+
+  return res.status(503).json({
+    error: 'Cloudinary credentials missing. Set CLOUDINARY_API_KEY & CLOUDINARY_API_SECRET (or CLOUDINARY_UPLOAD_PRESET).',
+  });
+});
 
 // Cloudinary upload proxy route (keeps API secret off client)
 app.post('/api/cloudinary/upload', async (req, res) => {

@@ -145,48 +145,57 @@ export interface Photo {
 
 export interface GlobalSettings {
   isEditingDisabled: boolean;
+  introVideoUrl?: string;
 }
 
 export const dataService = {
   async getSettings(): Promise<GlobalSettings> {
+    const defaultSettings: GlobalSettings = { isEditingDisabled: false, introVideoUrl: '' };
     const cacheKey = 'settings_global';
     const cached = getCached<GlobalSettings>(cacheKey);
     if (cached !== null) return cached;
 
     const apiRes = await tryApiFetch<GlobalSettings>('/api/settings');
     if (apiRes.ok) {
-      setCached(cacheKey, apiRes.data);
-      return apiRes.data;
+      const merged = { ...defaultSettings, ...apiRes.data };
+      setCached(cacheKey, merged);
+      return merged;
     }
 
     try {
       const snap = await getDoc(doc(db, 'settings', 'global'));
-      const data = snap.exists() ? (snap.data() as GlobalSettings) : { isEditingDisabled: false };
+      const data = snap.exists()
+        ? { ...defaultSettings, ...(snap.data() as Partial<GlobalSettings>) }
+        : defaultSettings;
       setCached(cacheKey, data);
       return data;
     } catch (error) {
       console.warn('Firestore settings fallback:', error);
-      return { isEditingDisabled: false };
+      return defaultSettings;
     }
   },
 
-  async updateSettings(data: GlobalSettings): Promise<GlobalSettings> {
+  async updateSettings(patch: Partial<GlobalSettings>): Promise<GlobalSettings> {
     const cacheKey = 'settings_global';
-    setCached(cacheKey, data);
-
-    const apiRes = await tryApiFetch<GlobalSettings>('/api/settings', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(data),
-    });
-    if (apiRes.ok) return apiRes.data;
+    const existing = getCached<GlobalSettings>(cacheKey) || { isEditingDisabled: false, introVideoUrl: '' };
+    const merged: GlobalSettings = { ...existing, ...patch };
 
     try {
-      await setDoc(doc(db, 'settings', 'global'), data);
-      return data;
+      await setDoc(doc(db, 'settings', 'global'), patch, { merge: true });
     } catch (error) {
       handleFirestoreError(error, OperationType.WRITE, 'settings/global');
     }
+
+    setCached(cacheKey, merged);
+
+    // Best-effort sync of the server's in-memory read cache (never fails the save)
+    await tryApiFetch<GlobalSettings>('/api/settings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(patch),
+    });
+
+    return merged;
   },
 
   async getClasses(): Promise<ClassGroup[]> {

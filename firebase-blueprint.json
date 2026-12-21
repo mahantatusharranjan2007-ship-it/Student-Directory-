@@ -44,6 +44,16 @@
         "ownerUid": { "type": "string", "description": "The UID of the user who uploaded this photo." }
       },
       "required": ["id", "studentId", "imageUrl", "createdAt", "ownerUid"]
+    },
+    "Settings": {
+      "title": "Settings",
+      "description": "Global directory settings including editing toggle and single class intro video.",
+      "type": "object",
+      "properties": {
+        "isEditingDisabled": { "type": "boolean", "description": "Whether student profile editing is disabled." },
+        "introVideoUrl": { "type": "string", "description": "Cloudinary or external URL for the single whole-class intro video." }
+      },
+      "required": ["isEditingDisabled"]
     }
   },
   "firestore": {
@@ -58,6 +68,10 @@
     "/photos/{photoId}": {
       "schema": { "$ref": "#/entities/Photo" },
       "description": "Photos uploaded by students."
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/Settings" },
+      "description": "Global directory settings."
     }
   }
 }

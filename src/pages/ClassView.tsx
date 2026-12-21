@@ -7,6 +7,7 @@ import { students as mockStudents } from '../data';
 import { ClassGroup, dataService, getClassCoverUrls, StudentProfile } from '../lib/dataService';
 import { uploadImageToCloudinary, isValidImageUrl } from '../lib/cloudinary';
 import ClassCoverSlideshow from '../components/ClassCoverSlideshow';
+import ClassIntroVideo from '../components/ClassIntroVideo';
 
 const MAX_COVER_PHOTOS = 20;
 const COVER_ROTATION_INTERVAL_MS = 15000;
@@ -525,6 +526,8 @@ export default function ClassView() {
           </div>
         </form>
       )}
+
+      {year === '2024' && <ClassIntroVideo />}
 
       {students.length === 0 ? (
         <div className="text-center py-20 bg-white rounded-2xl border border-slate-200 shadow-sm">
