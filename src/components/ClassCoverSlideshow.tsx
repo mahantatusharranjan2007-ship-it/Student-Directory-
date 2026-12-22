@@ -7,6 +7,7 @@ interface ClassCoverSlideshowProps {
   intervalMs?: number;
   className?: string;
   imgClassName?: string;
+  autoSize?: boolean;
   showControls?: boolean;
   showDots?: boolean;
   activeIndex?: number;
@@ -20,6 +21,7 @@ export default function ClassCoverSlideshow({
   intervalMs = 15000,
   className = '',
   imgClassName = 'object-cover',
+  autoSize = false,
   showControls = false,
   showDots = false,
   activeIndex,
@@ -70,19 +72,28 @@ export default function ClassCoverSlideshow({
 
   return (
     <div className={`relative overflow-hidden ${className}`}>
-      {images.map((url, idx) => (
-        <img
-          key={`${url}-${idx}`}
-          src={url}
-          alt={idx === currentIndex ? alt : ''}
-          aria-hidden={idx !== currentIndex}
-          className={`absolute inset-0 w-full h-full transition-opacity duration-1000 ease-in-out ${imgClassName} ${
-            idx === currentIndex ? 'opacity-100' : 'opacity-0 pointer-events-none'
-          }`}
-          loading={idx === 0 ? 'eager' : 'lazy'}
-          referrerPolicy="no-referrer"
-        />
-      ))}
+      {images.map((url, idx) => {
+        const isActive = idx === currentIndex;
+        const layoutClass = autoSize
+          ? isActive
+            ? 'block relative w-auto h-auto max-w-full max-h-[75vh] mx-auto'
+            : 'absolute inset-0 w-full h-full object-contain pointer-events-none'
+          : `absolute inset-0 w-full h-full ${imgClassName} ${!isActive ? 'pointer-events-none' : ''}`;
+
+        return (
+          <img
+            key={`${url}-${idx}`}
+            src={url}
+            alt={isActive ? alt : ''}
+            aria-hidden={!isActive}
+            className={`transition-opacity duration-1000 ease-in-out ${layoutClass} ${
+              isActive ? 'opacity-100' : 'opacity-0'
+            }`}
+            loading={idx === 0 ? 'eager' : 'lazy'}
+            referrerPolicy="no-referrer"
+          />
+        );
+      })}
 
       {children}
 

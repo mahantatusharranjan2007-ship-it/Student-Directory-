@@ -2,12 +2,14 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { motion } from 'motion/react';
 import { useAuth } from '../contexts/AuthContext';
-import { ArrowLeft, Image as ImageIcon, Link2, Trash2, ChevronLeft, ChevronRight, X, Plus, Images } from 'lucide-react';
+import { ArrowLeft, Image as ImageIcon, Link2, Trash2, ChevronLeft, ChevronRight, X, Plus, Images, Crop } from 'lucide-react';
 import { students as mockStudents } from '../data';
 import { ClassGroup, dataService, getClassCoverUrls, StudentProfile } from '../lib/dataService';
 import { uploadImageToCloudinary, isValidImageUrl } from '../lib/cloudinary';
+import { DEVELOPER_EMAILS } from '../constants';
 import ClassCoverSlideshow from '../components/ClassCoverSlideshow';
 import ClassIntroVideo from '../components/ClassIntroVideo';
+import CoverCropModal from '../components/CoverCropModal';
 
 const MAX_COVER_PHOTOS = 20;
 const COVER_ROTATION_INTERVAL_MS = 15000;
@@ -47,6 +49,7 @@ export default function ClassView() {
   const { year } = useParams<{ year: string }>();
   const navigate = useNavigate();
   const { user } = useAuth();
+  const isDeveloper = DEVELOPER_EMAILS.includes(user?.email || '');
   const [students, setStudents] = useState<StudentProfile[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -58,6 +61,9 @@ export default function ClassView() {
   const [coverUrlInput, setCoverUrlInput] = useState('');
   const [coverFeedback, setCoverFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [activeCoverIndex, setActiveCoverIndex] = useState(0);
+  const [cropQueue, setCropQueue] = useState<Array<{ file: File; dataUrl: string }>>([]);
+  const [cropQueueTotal, setCropQueueTotal] = useState(0);
+  const [editingCoverIndex, setEditingCoverIndex] = useState<number | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const coverUrls = getClassCoverUrls(classInfo);
@@ -135,9 +141,17 @@ export default function ClassView() {
     }
   };
 
+  const readFileAsDataUrl = (file: File): Promise<string> =>
+    new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result as string);
+      reader.onerror = reject;
+      reader.readAsDataURL(file);
+    });
+
   const handleCoverUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const fileList = e.target.files;
-    if (!fileList || fileList.length === 0 || !user || !year) return;
+    if (!fileList || fileList.length === 0 || !isDeveloper || !year) return;
 
     const remainingSlots = MAX_COVER_PHOTOS - coverUrls.length;
     if (remainingSlots <= 0) {
@@ -147,42 +161,108 @@ export default function ClassView() {
     }
 
     const files: File[] = Array.from(fileList as ArrayLike<File>).slice(0, remainingSlots);
-    setIsUploadingCover(true);
     setCoverFeedback(null);
 
     try {
-      const uploadedUrls: string[] = [];
-      for (let i = 0; i < files.length; i++) {
-        setUploadProgressText(files.length > 1 ? `Uploading ${i + 1}/${files.length}...` : 'Uploading...');
-        const base64String = await compressImage(files[i], 1920, 0.85);
-        const cloudinaryUrl = await uploadImageToCloudinary(
-          base64String,
-          `dd_university_chemistry/covers/${year}`
-        );
-        uploadedUrls.push(cloudinaryUrl);
-      }
-
-      const nextUrls = [...coverUrls, ...uploadedUrls];
-      await saveCoverUrls(
-        nextUrls,
-        `Added ${uploadedUrls.length} cover photo${uploadedUrls.length > 1 ? 's' : ''}.`
+      const loaded = await Promise.all(
+        files.map(async (file) => ({
+          file,
+          dataUrl: await readFileAsDataUrl(file),
+        }))
       );
-      setActiveCoverIndex(coverUrls.length);
-    } catch (error: any) {
-      console.error("Cover upload error:", error);
-      setCoverFeedback({ type: 'error', text: error?.message || "Failed to upload cover image to Cloudinary." });
+      setCropQueue(loaded);
+      setCropQueueTotal(loaded.length);
+    } catch (error) {
+      console.error("Failed reading cover photo:", error);
+      setCoverFeedback({ type: 'error', text: "Could not read the selected image file." });
     } finally {
-      setIsUploadingCover(false);
-      setUploadProgressText('');
       if (fileInputRef.current) {
         fileInputRef.current.value = '';
       }
     }
   };
 
+  const advanceCropQueue = () => {
+    setCropQueue((prev) => {
+      const next = prev.slice(1);
+      if (next.length === 0) {
+        setCropQueueTotal(0);
+      }
+      return next;
+    });
+  };
+
+  const uploadSingleCoverDataUrl = async (base64String: string) => {
+    if (!isDeveloper || !year) return;
+    setIsUploadingCover(true);
+    setCoverFeedback(null);
+    setUploadProgressText('Uploading...');
+    try {
+      const cloudinaryUrl = await uploadImageToCloudinary(
+        base64String,
+        `dd_university_chemistry/covers/${year}`
+      );
+      const nextUrls = [...coverUrls, cloudinaryUrl];
+      await saveCoverUrls(nextUrls, 'Cover photo added.');
+      setActiveCoverIndex(nextUrls.length - 1);
+      advanceCropQueue();
+    } catch (error: any) {
+      console.error("Cover upload error:", error);
+      setCoverFeedback({ type: 'error', text: error?.message || "Failed to upload cover image to Cloudinary." });
+    } finally {
+      setIsUploadingCover(false);
+      setUploadProgressText('');
+    }
+  };
+
+  const handleCropUseOriginal = async () => {
+    const current = cropQueue[0];
+    if (!current) return;
+    try {
+      const compressed = await compressImage(current.file, 1920, 0.85);
+      await uploadSingleCoverDataUrl(compressed);
+    } catch (error: any) {
+      console.error("Cover compression error:", error);
+      setCoverFeedback({ type: 'error', text: error?.message || "Failed to process cover image." });
+    }
+  };
+
+  const handleCropApply = async (croppedDataUrl: string) => {
+    await uploadSingleCoverDataUrl(croppedDataUrl);
+  };
+
+  const handleCropCancel = () => {
+    if (isUploadingCover) return;
+    advanceCropQueue();
+  };
+
+  const handleEditCoverSave = async (croppedDataUrl: string) => {
+    if (editingCoverIndex === null || !isDeveloper || !year) return;
+    setIsUploadingCover(true);
+    setCoverFeedback(null);
+    setUploadProgressText('Saving...');
+    try {
+      const cloudinaryUrl = await uploadImageToCloudinary(
+        croppedDataUrl,
+        `dd_university_chemistry/covers/${year}`
+      );
+      const nextUrls = [...coverUrls];
+      nextUrls[editingCoverIndex] = cloudinaryUrl;
+      await saveCoverUrls(nextUrls, 'Cover photo updated.');
+      setActiveCoverIndex(editingCoverIndex);
+      setEditingCoverIndex(null);
+    } catch (error: any) {
+      console.error('Cover edit save error:', error);
+      setCoverFeedback({ type: 'error', text: error?.message || 'Failed to save edited cover photo.' });
+    } finally {
+      setIsUploadingCover(false);
+      setUploadProgressText('');
+    }
+  };
+
   const handleCoverUrlSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!user || !year) return;
+    if (!isDeveloper || !year) return;
     const trimmed = coverUrlInput.trim();
     if (!isValidImageUrl(trimmed)) {
       setCoverFeedback({ type: 'error', text: "Please enter a valid image URL starting with https:// or http://." });
@@ -214,7 +294,7 @@ export default function ClassView() {
   };
 
   const handleRemoveCover = async (indexToRemove: number) => {
-    if (!user || !year || isUploadingCover) return;
+    if (!isDeveloper || !year || isUploadingCover) return;
     setIsUploadingCover(true);
     setCoverFeedback(null);
     try {
@@ -230,7 +310,7 @@ export default function ClassView() {
 
   const handleMoveCover = async (index: number, direction: -1 | 1) => {
     const targetIndex = index + direction;
-    if (!user || !year || isUploadingCover || targetIndex < 0 || targetIndex >= coverUrls.length) return;
+    if (!isDeveloper || !year || isUploadingCover || targetIndex < 0 || targetIndex >= coverUrls.length) return;
     setIsUploadingCover(true);
     setCoverFeedback(null);
     try {
@@ -279,20 +359,20 @@ export default function ClassView() {
   return (
     <div className="max-w-7xl mx-auto">
       {coverUrls.length > 0 && (
-        <div className="w-full h-64 md:h-80 rounded-3xl overflow-hidden mb-6 relative group shadow-sm bg-slate-900">
+        <div className="w-fit min-w-[260px] max-w-full mx-auto rounded-3xl overflow-hidden mb-6 relative group shadow-sm bg-slate-900">
           <ClassCoverSlideshow
             images={coverUrls}
             alt={`Class of ${year}${year === '2024' ? '-27' : ''}`}
             intervalMs={COVER_ROTATION_INTERVAL_MS}
+            autoSize
             showControls
             activeIndex={activeCoverIndex}
             onActiveIndexChange={setActiveCoverIndex}
-            className="w-full h-full"
           >
             <div className="absolute inset-0 bg-gradient-to-t from-black/35 via-transparent to-transparent pointer-events-none"></div>
           </ClassCoverSlideshow>
 
-          {user && (
+          {isDeveloper && (
             <div className="absolute bottom-4 right-4 z-10 flex items-center gap-2 opacity-90 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
               <button
                 type="button"
@@ -337,7 +417,7 @@ export default function ClassView() {
         </div>
       )}
 
-      {showCoverManager && user && (
+      {showCoverManager && isDeveloper && (
         <div className="mb-8 bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
             <div>
@@ -426,15 +506,30 @@ export default function ClassView() {
                         <ChevronRight className="w-3.5 h-3.5" />
                       </button>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => handleRemoveCover(idx)}
-                      disabled={isUploadingCover}
-                      className="p-1 text-red-500 hover:bg-red-50 rounded disabled:opacity-30"
-                      aria-label={`Remove cover ${idx + 1}`}
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                    <div className="flex items-center gap-0.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCoverFeedback(null);
+                          setEditingCoverIndex(idx);
+                        }}
+                        disabled={isUploadingCover}
+                        className="p-1 text-indigo-600 hover:bg-indigo-50 rounded disabled:opacity-30"
+                        title={`Edit / crop cover ${idx + 1}`}
+                        aria-label={`Edit cover ${idx + 1}`}
+                      >
+                        <Crop className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveCover(idx)}
+                        disabled={isUploadingCover}
+                        className="p-1 text-red-500 hover:bg-red-50 rounded disabled:opacity-30"
+                        aria-label={`Remove cover ${idx + 1}`}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </div>
                 </div>
               ))}
@@ -462,7 +557,7 @@ export default function ClassView() {
           </div>
         </div>
         
-        {user && (
+        {isDeveloper && (
           <div className="flex items-center gap-2">
             <input 
               type="file" 
@@ -498,7 +593,7 @@ export default function ClassView() {
         )}
       </div>
 
-      {showCoverUrlInput && user && (
+      {showCoverUrlInput && isDeveloper && (
         <form onSubmit={handleCoverUrlSave} className="mb-8 bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex flex-col sm:flex-row gap-3">
           <input
             type="url"
@@ -565,6 +660,37 @@ export default function ClassView() {
             </motion.div>
           ))}
         </div>
+      )}
+
+      {cropQueue.length > 0 && isDeveloper && (
+        <CoverCropModal
+          imageSrc={cropQueue[0].dataUrl}
+          currentIndex={Math.max(0, cropQueueTotal - cropQueue.length)}
+          totalCount={cropQueueTotal}
+          isUploading={isUploadingCover}
+          errorMessage={coverFeedback?.type === 'error' ? coverFeedback.text : null}
+          onCancel={handleCropCancel}
+          onUseOriginal={handleCropUseOriginal}
+          onApply={handleCropApply}
+        />
+      )}
+
+      {editingCoverIndex !== null && coverUrls[editingCoverIndex] && isDeveloper && (
+        <CoverCropModal
+          mode="edit"
+          imageSrc={coverUrls[editingCoverIndex]}
+          currentIndex={editingCoverIndex}
+          totalCount={1}
+          isUploading={isUploadingCover}
+          errorMessage={coverFeedback?.type === 'error' ? coverFeedback.text : null}
+          onCancel={() => {
+            if (!isUploadingCover) {
+              setEditingCoverIndex(null);
+              setCoverFeedback(null);
+            }
+          }}
+          onApply={handleEditCoverSave}
+        />
       )}
     </div>
   );

@@ -11,10 +11,18 @@ export function isValidImageUrl(url: string): boolean {
   }
 }
 
+function getClientCloudinaryConfig() {
+  const cloudName = (import.meta.env.VITE_CLOUDINARY_CLOUD_NAME || '').trim();
+  const uploadPreset = (import.meta.env.VITE_CLOUDINARY_UPLOAD_PRESET || '').trim();
+  return { cloudName, uploadPreset };
+}
+
 export async function uploadImageToCloudinary(
   dataUrlOrFile: string | File,
   folder: string = 'dd_university_chemistry'
 ): Promise<string> {
+  const { cloudName: clientCloudName, uploadPreset: clientPreset } = getClientCloudinaryConfig();
+
   // 1. Try server-side proxy first (supports signed uploads securely without exposing secrets)
   if (typeof dataUrlOrFile === 'string') {
     try {
@@ -31,15 +39,11 @@ export async function uploadImageToCloudinary(
           return result.url as string;
         }
         // If backend is available and returned a specific error (and no client preset exists), throw it
-        const clientCloudName = import.meta.env.VITE_CLOUDINARY_CLOUD_NAME;
-        const clientPreset = import.meta.env.VITE_CLOUDINARY_UPLOAD_PRESET;
         if (!clientCloudName || !clientPreset) {
           throw new Error(result?.error || 'Cloudinary upload failed.');
         }
       }
     } catch (err: any) {
-      const clientCloudName = import.meta.env.VITE_CLOUDINARY_CLOUD_NAME;
-      const clientPreset = import.meta.env.VITE_CLOUDINARY_UPLOAD_PRESET;
       if (!clientCloudName || !clientPreset) {
         throw err;
       }
@@ -47,21 +51,18 @@ export async function uploadImageToCloudinary(
   }
 
   // 2. Fallback to direct unsigned browser upload (useful for static hosts like Vercel)
-  const cloudName = import.meta.env.VITE_CLOUDINARY_CLOUD_NAME;
-  const uploadPreset = import.meta.env.VITE_CLOUDINARY_UPLOAD_PRESET;
-
-  if (!cloudName || !uploadPreset) {
+  if (!clientCloudName || !clientPreset) {
     throw new Error(
-      'Cloudinary is not configured yet. Please set your Cloudinary environment variables or paste your Cloudinary photo URL directly.'
+      'Cloudinary is not configured for browser uploads. Add VITE_CLOUDINARY_CLOUD_NAME and VITE_CLOUDINARY_UPLOAD_PRESET in Vercel Environment Variables and redeploy, or paste a Cloudinary photo URL directly.'
     );
   }
 
   const formData = new FormData();
   formData.append('file', dataUrlOrFile);
-  formData.append('upload_preset', uploadPreset);
+  formData.append('upload_preset', clientPreset);
   formData.append('folder', folder);
 
-  const response = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/image/upload`, {
+  const response = await fetch(`https://api.cloudinary.com/v1_1/${clientCloudName}/image/upload`, {
     method: 'POST',
     body: formData,
   });
@@ -100,6 +101,8 @@ export async function uploadVideoToCloudinary(
     throw new Error('Video file is larger than 100 MB. Please compress it or paste a Cloudinary video URL.');
   }
 
+  const { cloudName: clientCloudName, uploadPreset: clientPreset } = getClientCloudinaryConfig();
+
   let uploadTarget:
     | { mode: 'signed'; cloudName: string; apiKey: string; timestamp: number; folder: string; signature: string }
     | { mode: 'unsigned'; cloudName: string; uploadPreset: string; folder: string }
@@ -117,17 +120,11 @@ export async function uploadVideoToCloudinary(
       const data = await signResp.json();
       if (signResp.ok && data?.cloudName) {
         uploadTarget = data;
-      } else {
-        const clientCloudName = import.meta.env.VITE_CLOUDINARY_CLOUD_NAME;
-        const clientPreset = import.meta.env.VITE_CLOUDINARY_UPLOAD_PRESET;
-        if (!clientCloudName || !clientPreset) {
-          throw new Error(data?.error || 'Cloudinary signing failed.');
-        }
+      } else if (!clientCloudName || !clientPreset) {
+        throw new Error(data?.error || 'Cloudinary signing failed.');
       }
     }
   } catch (err: any) {
-    const clientCloudName = import.meta.env.VITE_CLOUDINARY_CLOUD_NAME;
-    const clientPreset = import.meta.env.VITE_CLOUDINARY_UPLOAD_PRESET;
     if (!clientCloudName || !clientPreset) {
       throw err;
     }
@@ -135,14 +132,12 @@ export async function uploadVideoToCloudinary(
 
   // 2. Fallback to unsigned browser upload (e.g., static Vercel deploy)
   if (!uploadTarget) {
-    const cloudName = import.meta.env.VITE_CLOUDINARY_CLOUD_NAME;
-    const uploadPreset = import.meta.env.VITE_CLOUDINARY_UPLOAD_PRESET;
-    if (!cloudName || !uploadPreset) {
+    if (!clientCloudName || !clientPreset) {
       throw new Error(
-        'Cloudinary is not configured yet. Please configure Cloudinary variables or paste a Cloudinary video URL directly.'
+        'Cloudinary is not configured for browser uploads. Add VITE_CLOUDINARY_CLOUD_NAME and VITE_CLOUDINARY_UPLOAD_PRESET in Vercel Environment Variables and redeploy, or paste a Cloudinary video URL directly.'
       );
     }
-    uploadTarget = { mode: 'unsigned', cloudName, uploadPreset, folder };
+    uploadTarget = { mode: 'unsigned', cloudName: clientCloudName, uploadPreset: clientPreset, folder };
   }
 
   const formData = new FormData();

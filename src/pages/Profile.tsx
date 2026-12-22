@@ -372,6 +372,13 @@ export default function Profile() {
       return;
     }
     try {
+      const nextOwnerUid =
+        isDeveloper && profileData.ownerUid && profileData.ownerUid.trim() !== ''
+          ? profileData.ownerUid.trim()
+          : profileData.ownerUid && profileData.ownerUid !== 'dummy'
+          ? profileData.ownerUid
+          : user.uid;
+
       await dataService.saveProfile({
         id: Number(id),
         name: profileData.name,
@@ -383,8 +390,9 @@ export default function Profile() {
         instagram: profileData.instagram || '',
         snapchat: profileData.snapchat || '',
         tc: !!profileData.tc,
-        ownerUid: user.uid
+        ownerUid: nextOwnerUid
       });
+      setProfileData(prev => ({ ...prev, ownerUid: nextOwnerUid }));
       setIsEditing(false);
     } catch (error) {
       console.error("Save error:", error);
@@ -548,16 +556,29 @@ export default function Profile() {
                   />
                 </div>
                 {isDeveloper && (
-                  <div className="flex items-center space-x-2">
-                    <input
-                      type="checkbox"
-                      name="tc"
-                      checked={profileData.tc}
-                      onChange={(e) => setProfileData(prev => ({ ...prev, tc: e.target.checked }))}
-                      className="form-checkbox h-4 w-4 text-indigo-600 rounded"
-                    />
-                    <label className="text-sm font-medium text-slate-700">Mark as Transfer Certificate (TC)</label>
-                  </div>
+                  <>
+                    <div className="sm:col-span-2">
+                      <label className="block text-sm font-medium text-slate-700 mb-1">Owner UID (Admin only)</label>
+                      <input
+                        type="text"
+                        name="ownerUid"
+                        value={profileData.ownerUid || ''}
+                        onChange={handleProfileChange}
+                        placeholder="Firebase Auth User UID"
+                        className="border border-slate-300 rounded-lg p-2.5 text-sm font-mono w-full focus:ring-2 focus:ring-indigo-500 outline-none"
+                      />
+                    </div>
+                    <div className="flex items-center space-x-2">
+                      <input
+                        type="checkbox"
+                        name="tc"
+                        checked={profileData.tc}
+                        onChange={(e) => setProfileData(prev => ({ ...prev, tc: e.target.checked }))}
+                        className="form-checkbox h-4 w-4 text-indigo-600 rounded"
+                      />
+                      <label className="text-sm font-medium text-slate-700">Mark as Transfer Certificate (TC)</label>
+                    </div>
+                  </>
                 )}
               </div>
               <div>
