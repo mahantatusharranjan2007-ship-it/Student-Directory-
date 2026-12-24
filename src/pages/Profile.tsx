@@ -118,6 +118,7 @@ export default function Profile() {
   const [profileData, setProfileData] = useState({
     name: student?.name || '',
     username: student?.username || '',
+    nickname: (student as any)?.nickname || '',
     rollNumber: student?.rollNumber || '',
     bio: student?.bio || '',
     imageUrl: student?.imageUrl || '',
@@ -140,6 +141,7 @@ export default function Profile() {
           setProfileData({
             name: data.name,
             username: data.username,
+            nickname: data.nickname || '',
             rollNumber: data.rollNumber,
             bio: data.bio || '',
             imageUrl: data.imageUrl || student?.imageUrl || '',
@@ -379,10 +381,13 @@ export default function Profile() {
           ? profileData.ownerUid
           : user.uid;
 
+      const trimmedNickname = (profileData.nickname || '').trim().slice(0, 20);
+
       await dataService.saveProfile({
         id: Number(id),
         name: profileData.name,
         username: profileData.username,
+        nickname: trimmedNickname,
         rollNumber: profileData.rollNumber,
         bio: profileData.bio,
         imageUrl: profileData.imageUrl,
@@ -392,7 +397,7 @@ export default function Profile() {
         tc: !!profileData.tc,
         ownerUid: nextOwnerUid
       });
-      setProfileData(prev => ({ ...prev, ownerUid: nextOwnerUid }));
+      setProfileData(prev => ({ ...prev, nickname: trimmedNickname, ownerUid: nextOwnerUid }));
       setIsEditing(false);
     } catch (error) {
       console.error("Save error:", error);
@@ -524,6 +529,20 @@ export default function Profile() {
                     className="border border-slate-300 rounded-lg p-2.5 text-sm w-full focus:ring-2 focus:ring-indigo-500 outline-none" 
                   />
                 </div>
+                <div className="sm:col-span-2">
+                  <label className="block text-sm font-medium text-slate-700 mb-1">
+                    Nickname <span className="text-xs font-normal text-slate-400">(shown as a corner tag on the class page only)</span>
+                  </label>
+                  <input
+                    type="text"
+                    name="nickname"
+                    value={profileData.nickname}
+                    onChange={handleProfileChange}
+                    maxLength={20}
+                    placeholder="e.g. Chiku, Bunny, Hero"
+                    className="border border-slate-300 rounded-lg p-2.5 text-sm w-full focus:ring-2 focus:ring-indigo-500 outline-none"
+                  />
+                </div>
                 <div>
                   <label className="block text-sm font-medium text-slate-700 mb-1">Instagram</label>
                   <input 
@@ -600,6 +619,7 @@ export default function Profile() {
                     ...prev,
                     name: student.name,
                     username: student.username,
+                    nickname: (student as any)?.nickname || '',
                     rollNumber: student.rollNumber,
                     bio: student.bio,
                     imageUrl: student.imageUrl,

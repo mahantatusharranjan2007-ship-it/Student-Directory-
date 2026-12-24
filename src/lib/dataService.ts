@@ -125,6 +125,7 @@ export interface StudentProfile {
   id: number;
   name: string;
   username: string;
+  nickname?: string;
   rollNumber: string;
   bio: string;
   imageUrl: string;

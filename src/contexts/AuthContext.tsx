@@ -20,7 +20,7 @@ function formatAuthError(error: any): string {
     return `Sign-in is blocked for "${host}". Add this domain in Firebase Console → Authentication → Settings → Authorized domains.`;
   }
   if (code === 'auth/popup-blocked') {
-    return 'Sign-in popup was blocked by your browser. Please allow popups for this site and try again.';
+    return 'Sign-in popup was blocked by your browser. Tap the site settings icon in your address bar to allow popups (or open this site in Chrome/Safari), then try again.';
   }
   if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
     return '';
@@ -39,6 +39,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (user) => {
       setUser(user);
+      if (user) {
+        setAuthError(null);
+      }
       setLoading(false);
     });
 
@@ -48,6 +51,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const clearAuthError = () => setAuthError(null);
 
   const login = async () => {
+    if (auth.currentUser) {
+      setAuthError(null);
+      return;
+    }
     const provider = new GoogleAuthProvider();
     setAuthError(null);
     try {

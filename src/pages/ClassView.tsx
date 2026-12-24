@@ -646,6 +646,14 @@ export default function ClassView() {
                     className="object-cover w-full h-full transition-transform duration-500 group-hover:scale-105"
                     referrerPolicy="no-referrer"
                   />
+                  {student.nickname?.trim() && (
+                    <div
+                      className="absolute top-[18px] -left-[38px] w-[132px] -rotate-45 bg-indigo-600/95 text-white text-[10px] font-bold tracking-wide text-center py-0.5 px-6 shadow-md pointer-events-none z-10 truncate"
+                      title={student.nickname.trim()}
+                    >
+                      {student.nickname.trim()}
+                    </div>
+                  )}
                   {student.tc && (
                     <div className="absolute top-2 right-2 w-3 h-3 bg-red-500 rounded-full border-2 border-white shadow-sm" />
                   )}

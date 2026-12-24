@@ -21,6 +21,7 @@
         "id": { "type": "number", "description": "The student's ID from data.ts." },
         "name": { "type": "string", "description": "The student's full name." },
         "username": { "type": "string", "description": "The student's username." },
+        "nickname": { "type": "string", "maxLength": 20, "description": "Optional short nickname displayed as a 45-degree corner tag on the class directory page." },
         "rollNumber": { "type": "string", "description": "The student's roll number." },
         "bio": { "type": "string", "description": "The student's bio." },
         "imageUrl": { "type": "string", "description": "The student's profile picture Cloudinary URL." },
